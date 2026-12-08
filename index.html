@@ -223,11 +223,13 @@ function show(id) { screens.forEach(s => $(s).classList.toggle('active', s === i
 let useFile = false;
 const audio = new Audio();
 audio.preload = 'auto';
-fetch(AUDIO_FILE, { method: 'HEAD' }).then(r => {
-  useFile = r.ok;
-  if (useFile) audio.src = AUDIO_FILE;
-  $('voiceHint').textContent = useFile ? '' : 'No recording found: using the browser voice as a placeholder.';
-}).catch(() => { $('voiceHint').textContent = 'No recording found: using the browser voice as a placeholder.'; });
+audio.addEventListener('loadedmetadata', () => { useFile = true; $('voiceHint').textContent = ''; }, { once: true });
+audio.addEventListener('error', () => {
+  useFile = false;
+  $('voiceHint').textContent = 'No recording found: using the browser voice as a placeholder.';
+}, { once: true });
+audio.src = AUDIO_FILE;
+audio.load();
 
 // ---------- ringtone (generated, no file needed) ----------
 let ctx, ringTimer, ringNodes = [];
