@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b1a2e">
+<title>Incoming Call</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #fff;
+    background: radial-gradient(ellipse at top, #1d3557 0%, #0b1a2e 60%, #050d18 100%);
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  /* snow */
+  .snow { position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .6; }
+  .flake { position: absolute; top: -10px; color: #fff; opacity: .8; animation: fall linear infinite; }
+  @keyframes fall { to { transform: translateY(110vh) rotate(360deg); } }
+
+  .screen {
+    position: fixed; inset: 0;
+    display: none; flex-direction: column; align-items: center;
+    padding: max(48px, env(safe-area-inset-top)) 24px max(40px, env(safe-area-inset-bottom));
+    max-width: 480px; margin: 0 auto; z-index: 1;
+  }
+  .screen.active { display: flex; }
+
+  .label { font-size: 15px; opacity: .7; letter-spacing: .5px; }
+  .name { font-size: 34px; font-weight: 300; margin-top: 8px; text-align: center; }
+  .sub { font-size: 17px; opacity: .75; margin-top: 6px; }
+
+  .avatar {
+    width: 170px; height: 170px; border-radius: 50%;
+    margin-top: 48px;
+    background: radial-gradient(circle at 35% 30%, #e63946, #9d0208);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 100px; line-height: 1;
+    box-shadow: 0 0 0 6px rgba(255,255,255,.08), 0 10px 40px rgba(0,0,0,.5);
+  }
+  .ringing .avatar { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 0 6px rgba(255,255,255,.08), 0 0 0 0 rgba(230,57,70,.6); }
+    50%     { box-shadow: 0 0 0 6px rgba(255,255,255,.08), 0 0 0 26px rgba(230,57,70,0); }
+  }
+  .talking .avatar { animation: talk .6s ease-in-out infinite alternate; }
+  @keyframes talk { from { transform: scale(1); } to { transform: scale(1.04); } }
+
+  .spacer { flex: 1; }
+
+  .buttons { display: flex; justify-content: space-around; width: 100%; }
+  .btn-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 14px; opacity: .9; }
+  .round {
+    width: 76px; height: 76px; border-radius: 50%; border: none;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; color: #fff;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform .1s;
+  }
+  .round:active { transform: scale(.92); }
+  .round svg { width: 34px; height: 34px; fill: #fff; }
+  .green { background: #34c759; }
+  .red   { background: #ff3b30; }
+  .green.bounce { animation: bounce 1.2s ease-in-out infinite; }
+  @keyframes bounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+  .red svg { transform: rotate(135deg); }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px 34px; margin-bottom: 40px; }
+  .grid div { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12px; opacity: .8; }
+  .grid span.c {
+    width: 66px; height: 66px; border-radius: 50%;
+    background: rgba(255,255,255,.12);
+    display: flex; align-items: center; justify-content: center; font-size: 26px;
+  }
+
+  /* setup screen */
+  #setup { justify-content: center; text-align: center; gap: 18px; }
+  #setup h1 { font-size: 28px; font-weight: 600; }
+  #setup p { opacity: .75; line-height: 1.5; font-size: 16px; }
+  .big {
+    margin-top: 10px; padding: 16px 30px; font-size: 18px; font-weight: 600;
+    border: none; border-radius: 30px; background: #e63946; color: #fff; cursor: pointer;
+  }
+  .opts { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .opt {
+    padding: 8px 16px; border-radius: 20px; border: 1px solid rgba(255,255,255,.3);
+    background: transparent; color: #fff; font-size: 14px; cursor: pointer;
+  }
+  .opt.sel { background: rgba(255,255,255,.2); border-color: #fff; }
+  .hint { font-size: 13px; opacity: .55; }
+  #countdown { font-size: 64px; font-weight: 200; }
+
+  #ended { justify-content: center; text-align: center; gap: 14px; }
+  #ended .avatar { margin-top: 0; width: 120px; height: 120px; font-size: 70px; }
+</style>
+</head>
+<body>
+<div class="snow" id="snow"></div>
+
+<!-- Parent setup -->
+<section class="screen active" id="setup">
+  <div style="font-size:64px">🎄</div>
+  <h1>Call from Santa</h1>
+  <p>Press start, then put the phone down near the children.<br>It will start ringing after the delay.</p>
+  <div class="opts" id="delays">
+    <button class="opt" data-d="3">3 sec</button>
+    <button class="opt sel" data-d="10">10 sec</button>
+    <button class="opt" data-d="30">30 sec</button>
+  </div>
+  <button class="big" id="startBtn">Start</button>
+  <p class="hint" id="voiceHint"></p>
+</section>
+
+<!-- Waiting -->
+<section class="screen" id="waiting" style="justify-content:center">
+  <div id="countdown"></div>
+  <p class="hint" style="margin-top:10px">Tap to cancel</p>
+</section>
+
+<!-- Incoming -->
+<section class="screen ringing" id="incoming">
+  <div class="label">incoming call…</div>
+  <div class="name">Santa Claus</div>
+  <div class="sub">North Pole</div>
+  <div class="avatar">🎅</div>
+  <div class="spacer"></div>
+  <div class="buttons">
+    <div class="btn-wrap">
+      <button class="round red" id="declineBtn" aria-label="Decline"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg></button>
+      Decline
+    </div>
+    <div class="btn-wrap">
+      <button class="round green bounce" id="answerBtn" aria-label="Answer"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg></button>
+      Answer
+    </div>
+  </div>
+</section>
+
+<!-- In call -->
+<section class="screen" id="incall">
+  <div class="name">Santa Claus</div>
+  <div class="sub" id="timer">00:00</div>
+  <div class="avatar">🎅</div>
+  <div class="spacer"></div>
+  <div class="grid">
+    <div><span class="c">🔇</span>mute</div>
+    <div><span class="c">⌨️</span>keypad</div>
+    <div><span class="c">🔊</span>speaker</div>
+    <div><span class="c">➕</span>add call</div>
+    <div><span class="c">🦌</span>reindeer</div>
+    <div><span class="c">🎁</span>gifts</div>
+  </div>
+  <div class="buttons">
+    <div class="btn-wrap"><button class="round red" id="hangupBtn" aria-label="End call"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg></button></div>
+  </div>
+</section>
+
+<!-- Ended -->
+<section class="screen" id="ended">
+  <div class="avatar">🎅</div>
+  <div class="name">Call ended</div>
+  <div class="sub" id="endedTime"></div>
+  <p style="margin-top:20px;font-size:20px">Merry Christmas! 🎄</p>
+  <button class="opt" id="againBtn" style="margin-top:30px">Back to start</button>
+</section>
+
+<script>
+/* ============================================================
+   AUDIO
+   Put Santa's recording at audio/santa.mp3 and it will be used.
+   If that file is missing, the browser's built-in voice reads
+   SCRIPT below as a placeholder.
+   ============================================================ */
+const AUDIO_FILE = 'audio/santa.mp3';
+
+// "..." entries become pauses (seconds) for the kids to answer.
+const P = s => ({ pause: s });
+const SCRIPT = [
+  "Ho ho ho! Hello? Hello! Is this the home of Mia, Ivy and Baz?", P(2),
+  "Oh, wonderful! It's Santa Claus, calling all the way from the North Pole! Can you hear me all right? The line gets a little crackly with all this snow blowing about.", P(2),
+  "Now, I don't usually make phone calls this close to Christmas. The workshop is very busy, and the elves are hammering and painting and wrapping day and night! But Mrs. Claus said to me, Santa, you simply must call those three. They've been on your mind all week. And she was right, as always. Ho ho ho!",
+  "Let me find my list. It's a very long list, you know.", P(1.5), "Ah! Here we are.",
+  "Mia. Is Mia there? Hello, Mia! My elves have been keeping a close eye on you this year, and do you know what they told me? They said you have been the most wonderful big sister. Looking out for your little brother and sister, helping them, being kind. That's a very important job, Mia, and you've done it beautifully. And I hear you've been doing so well at school, too! I'm very proud of you, Mia. Very proud indeed.", P(2),
+  "Ivy! Hello, Ivy! Now, a little elf named Jingle has been watching you, and Jingle says you have been very good this year. You've been learning so much at school, Ivy! Your head must be bursting with clever things! And Jingle told me something else, too. You've been wonderful at sharing everything with your brother and sister. Sharing is one of my very favourite things, Ivy. Well done!", P(2),
+  "And now. Baz. Is Baz there?", P(2),
+  "Hmm. Baz, I'm afraid I've got some news for you. I've checked my list, and then I checked it twice. And Baz, you are on the naughty list.", P(1.5),
+  "That's right. The naughty list! The elves have been watching, Baz, and they've written down all sorts of things in their little notebooks. Rudolph even had to sit down when he heard about it! Ho ho. Oh dear, oh dear.", P(1.5),
+  "And while I've got my list out. Is Ryan there? Is that the dad?", P(2),
+  "Ryan! I'm sorry to say, you are on the naughty list as well! The elves tell me you have been very silly this year. And you have played far too much golf! Mrs. Claus says she's never seen anyone spend so much time chasing a tiny white ball around a field! So Ryan, you'll be keeping Baz company on the naughty list this year. Ho ho ho!", P(2),
+  "Now, Mia and Ivy, listen carefully, because this is important. Christmas Eve is coming very soon. When it gets here, I need you to do three things for me. Are you ready?", P(2),
+  "Number one: go to bed nice and early. I can only visit when everyone is fast asleep!",
+  "Number two: keep being kind and helpful. The elves are still watching, right up until the very last minute!",
+  "And number three. Don't forget something tasty for the reindeer. Carrots are their favourite. Dasher eats two!", P(1.5),
+  "Oh dear, I can hear the elves calling me. Someone's tangled up in the ribbon again! Ho ho ho! I'd better go and help.",
+  "Mia, Ivy, it was so lovely talking to you. Baz and Ryan. The elves will be watching. Very closely!",
+  "Merry Christmas! Ho ho ho! Goodbye now!"
+];
+
+const $ = id => document.getElementById(id);
+const screens = ['setup','waiting','incoming','incall','ended'];
+function show(id) { screens.forEach(s => $(s).classList.toggle('active', s === id)); }
+
+// snow
+(() => {
+  const snow = $('snow');
+  for (let i = 0; i < 40; i++) {
+    const f = document.createElement('div');
+    f.className = 'flake'; f.textContent = '❄';
+    f.style.left = Math.random() * 100 + 'vw';
+    f.style.fontSize = (8 + Math.random() * 14) + 'px';
+    f.style.animationDuration = (8 + Math.random() * 12) + 's';
+    f.style.animationDelay = (-Math.random() * 20) + 's';
+    snow.appendChild(f);
+  }
+})();
+
+// ---------- check for recorded audio ----------
+let useFile = false;
+const audio = new Audio();
+audio.preload = 'auto';
+fetch(AUDIO_FILE, { method: 'HEAD' }).then(r => {
+  useFile = r.ok;
+  if (useFile) audio.src = AUDIO_FILE;
+  $('voiceHint').textContent = useFile ? '' : 'No recording found: using the browser voice as a placeholder.';
+}).catch(() => { $('voiceHint').textContent = 'No recording found: using the browser voice as a placeholder.'; });
+
+// ---------- ringtone (generated, no file needed) ----------
+let ctx, ringTimer, ringNodes = [];
+function ensureCtx() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+}
+function ringOnce() {
+  const t = ctx.currentTime;
+  const gain = ctx.createGain(); gain.connect(ctx.destination); gain.gain.value = 0;
+  [440, 480].forEach(f => {
+    const o = ctx.createOscillator(); o.frequency.value = f; o.connect(gain); o.start(t); o.stop(t + 1.3);
+    ringNodes.push(o);
+  });
+  // classic double ring: 0.4s on, 0.2s off, 0.4s on
+  gain.gain.setValueAtTime(0.18, t);
+  gain.gain.setValueAtTime(0, t + 0.4);
+  gain.gain.setValueAtTime(0.18, t + 0.6);
+  gain.gain.setValueAtTime(0, t + 1.0);
+}
+function startRing() {
+  ringOnce();
+  ringTimer = setInterval(ringOnce, 3000);
+  if (navigator.vibrate) navigator.vibrate([400, 200, 400, 2000, 400, 200, 400, 2000, 400, 200, 400]);
+}
+function stopRing() {
+  clearInterval(ringTimer);
+  ringNodes.forEach(o => { try { o.stop(); } catch (e) {} });
+  ringNodes = [];
+  if (navigator.vibrate) navigator.vibrate(0);
+}
+function clickSound() {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = 900; o.connect(g); g.connect(ctx.destination);
+  g.gain.setValueAtTime(0.15, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+  o.start(); o.stop(ctx.currentTime + 0.12);
+}
+
+// ---------- placeholder voice ----------
+let speaking = false, speakTimeout;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  const en = vs.filter(v => /^en/i.test(v.lang));
+  return en.find(v => /male|daniel|arthur|george|fred|ralph|david|mark/i.test(v.name) && !/female/i.test(v.name)) || en[0] || vs[0];
+}
+function speakScript(onDone) {
+  speaking = true;
+  const voice = pickVoice();
+  let i = 0;
+  const next = () => {
+    if (!speaking) return;
+    if (i >= SCRIPT.length) { speaking = false; onDone(); return; }
+    const item = SCRIPT[i++];
+    if (typeof item === 'object') { speakTimeout = setTimeout(next, item.pause * 1000); return; }
+    const u = new SpeechSynthesisUtterance(item);
+    if (voice) u.voice = voice;
+    u.pitch = 0.5; u.rate = 0.88;
+    u.onend = () => { speakTimeout = setTimeout(next, 350); };
+    u.onerror = () => { speakTimeout = setTimeout(next, 350); };
+    speechSynthesis.speak(u);
+  };
+  next();
+}
+function stopSpeaking() { speaking = false; clearTimeout(speakTimeout); if (window.speechSynthesis) speechSynthesis.cancel(); }
+
+// ---------- flow ----------
+let delay = 10, countdownTimer, callTimer, callStart;
+
+document.querySelectorAll('#delays .opt').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#delays .opt').forEach(x => x.classList.remove('sel'));
+  b.classList.add('sel'); delay = +b.dataset.d;
+});
+
+$('startBtn').onclick = () => {
+  ensureCtx();
+  // unlock audio / speech on iOS with the user's tap
+  if (useFile) { audio.muted = true; audio.play().then(() => { audio.pause(); audio.currentTime = 0; audio.muted = false; }).catch(() => {}); }
+  else if (window.speechSynthesis) { speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); }
+  if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  let left = delay;
+  show('waiting'); $('countdown').textContent = left;
+  countdownTimer = setInterval(() => {
+    left--;
+    $('countdown').textContent = left;
+    if (left <= 0) { clearInterval(countdownTimer); show('incoming'); startRing(); }
+  }, 1000);
+};
+$('waiting').onclick = () => { clearInterval(countdownTimer); show('setup'); };
+
+$('answerBtn').onclick = () => {
+  stopRing(); clickSound();
+  show('incall'); $('incall').classList.add('talking');
+  callStart = Date.now();
+  callTimer = setInterval(() => {
+    const s = Math.floor((Date.now() - callStart) / 1000);
+    $('timer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }, 500);
+  setTimeout(() => {
+    if (useFile) { audio.currentTime = 0; audio.onended = () => setTimeout(endCall, 800); audio.play(); }
+    else speakScript(() => setTimeout(endCall, 800));
+  }, 900);
+};
+
+$('declineBtn').onclick = () => { stopRing(); show('setup'); };
+$('hangupBtn').onclick = () => endCall();
+
+function endCall() {
+  clearInterval(callTimer);
+  audio.pause(); stopSpeaking();
+  $('incall').classList.remove('talking');
+  $('endedTime').textContent = $('timer').textContent;
+  if (ctx) clickSound();
+  show('ended');
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+$('againBtn').onclick = () => { $('timer').textContent = '00:00'; show('setup'); };
+</script>
+</body>
+</html>
