@@ -147,6 +147,7 @@
   <div class="name">Santa Claus</div>
   <div class="sub" id="timer">00:00</div>
   <div class="avatar">🎅</div>
+  <button class="big" id="tapToHear" style="display:none;margin-top:28px">Tap to hear Santa</button>
   <div class="spacer"></div>
   <div class="grid">
     <div><span class="c">🔇</span>mute</div>
@@ -168,6 +169,7 @@
   <div class="sub" id="endedTime"></div>
   <p style="margin-top:20px;font-size:20px">Merry Christmas! 🎄</p>
   <button class="opt" id="againBtn" style="margin-top:30px">Back to start</button>
+  <p class="hint" id="diag" style="margin-top:16px"></p>
 </section>
 
 <script>
@@ -224,11 +226,15 @@ function show(id) { screens.forEach(s => $(s).classList.toggle('active', s === i
 let useFile = false;
 const audio = new Audio();
 audio.preload = 'auto';
-audio.addEventListener('loadedmetadata', () => { useFile = true; $('voiceHint').textContent = ''; }, { once: true });
+let fileFailed = false, issue = '';
+audio.playsInline = true;
+audio.setAttribute('playsinline', '');
+audio.addEventListener('loadedmetadata', () => { useFile = true; $('voiceHint').textContent = ''; });
 audio.addEventListener('error', () => {
-  useFile = false;
+  fileFailed = true; useFile = false;
+  issue = 'audio error ' + (audio.error ? audio.error.code : '?');
   $('voiceHint').textContent = 'No recording found: using the browser voice as a placeholder.';
-}, { once: true });
+});
 audio.src = AUDIO_FILE;
 audio.load();
 
@@ -307,8 +313,14 @@ document.querySelectorAll('#delays .opt').forEach(b => b.onclick = () => {
 $('startBtn').onclick = () => {
   ensureCtx();
   // unlock audio / speech on iOS with the user's tap
-  if (useFile) { audio.muted = true; audio.play().then(() => { audio.pause(); audio.currentTime = 0; audio.muted = false; }).catch(() => {}); }
-  else if (window.speechSynthesis) { speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); }
+  // Phones only allow sound that a tap starts, so "unlock" the recording now (silently).
+  if (!fileFailed) {
+    audio.muted = true;
+    const p = audio.play();
+    if (p) p.then(() => { audio.pause(); audio.currentTime = 0; audio.muted = false; })
+            .catch(e => { audio.muted = false; issue = 'unlock: ' + e.name; });
+  }
+  if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
   if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
   let left = delay;
   show('waiting'); $('countdown').textContent = left;
@@ -328,25 +340,49 @@ $('answerBtn').onclick = () => {
     const s = Math.floor((Date.now() - callStart) / 1000);
     $('timer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   }, 500);
-  setTimeout(() => {
-    if (useFile) { audio.currentTime = 0; audio.onended = () => setTimeout(endCall, 800); audio.play(); }
-    else speakScript(() => setTimeout(endCall, 800));
-  }, 900);
+  $('tapToHear').style.display = 'none';
+  // Start Santa straight away, inside the tap, or phones block the sound.
+  if (!fileFailed) playFile(); else startSpeech();
 };
+
+function playFile() {
+  audio.muted = false;
+  try { audio.currentTime = 0; } catch (e) {}
+  const p = audio.play();
+  if (p) p.then(() => { $('tapToHear').style.display = 'none'; }).catch(e => {
+    issue = 'play: ' + e.name;
+    if (e.name === 'NotAllowedError') $('tapToHear').style.display = 'block'; // needs one more tap
+    else startSpeech();
+  });
+}
+function startSpeech() {
+  if (speaking || !window.speechSynthesis) return;
+  const began = Date.now();
+  speakScript(() => { if (Date.now() - began > 20000) setTimeout(endCall, 800); });
+}
+// Only hang up when the recording has really reached its end.
+audio.addEventListener('ended', () => {
+  if (!$('incall').classList.contains('active')) return;
+  if (audio.duration && audio.currentTime >= audio.duration - 3) setTimeout(endCall, 800);
+  else issue = 'ended early at ' + audio.currentTime.toFixed(1) + 's';
+});
+audio.addEventListener('stalled', () => { issue = 'stalled at ' + audio.currentTime.toFixed(1) + 's'; });
 
 $('declineBtn').onclick = () => { stopRing(); show('setup'); };
 $('hangupBtn').onclick = () => endCall();
+$('tapToHear').onclick = () => playFile();
 
 function endCall() {
   clearInterval(callTimer);
   audio.pause(); stopSpeaking();
   $('incall').classList.remove('talking');
   $('endedTime').textContent = $('timer').textContent;
+  $('diag').textContent = issue ? 'Info: ' + issue : '';
   if (ctx) clickSound();
   show('ended');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
-$('againBtn').onclick = () => { $('timer').textContent = '00:00'; show('setup'); };
+$('againBtn').onclick = () => { $('timer').textContent = '00:00'; issue = ''; show('setup'); };
 </script>
 </body>
 </html>
